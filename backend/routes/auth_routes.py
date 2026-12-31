@@ -42,11 +42,10 @@ def register():
 
     now = datetime.now(timezone.utc).isoformat()
     pw_hash = hash_password(password)
-    cur = db.execute(
+    user_id = db.insert_returning_id(
         'INSERT INTO users (username, email, password_hash, full_name, created_at) VALUES (?, ?, ?, ?, ?)',
         (username, email, pw_hash, full_name, now)
     )
-    user_id = cur.lastrowid
 
     db.execute(
         'INSERT INTO user_settings (user_id, updated_at) VALUES (?, ?)',
@@ -59,7 +58,7 @@ def register():
         )
 
     # Claim any legacy smart_expense_tracker records on first user registration
-    user_count = db.execute('SELECT COUNT(*) FROM users').fetchone()[0]
+    user_count = db.execute('SELECT COUNT(*) AS cnt FROM users').fetchone()['cnt']
     claimed = {'transactions': 0, 'budgets': 0}
     if user_count == 1 and has_unclaimed_legacy_data(db):
         claimed = claim_legacy_data_for_user(db, user_id)

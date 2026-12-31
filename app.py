@@ -1,10 +1,12 @@
 import os
+import time
 import logging
 import uuid
 from datetime import date, datetime, timezone
-from flask import Flask, render_template, request, redirect, jsonify
+from flask import Flask, render_template, request, redirect, jsonify, g
+from flask_cors import CORS
 from backend.config import Config
-from backend.db import close_db, get_db
+from backend.db import close_db, get_db, is_postgres_configured
 from backend.migrations import init_and_migrate_db
 from backend.security import get_current_user_id, get_csrf_token, login_required
 from backend.categorizer import suggest_category
@@ -29,23 +31,65 @@ def create_app(config_overrides=None):
     app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
     app.config['SESSION_COOKIE_SECURE'] = app.config.get('HTTPS_ONLY_COOKIES', False)
 
-    # Configure non-sensitive request logging
-    logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(name)s: %(message)s')
+    # Configure CORS for Vercel frontend and Expo mobile/web clients
+    CORS(
+        app,
+        resources={r"/api/*": {"origins": app.config.get('CORS_ORIGINS', ['*'])}},
+        supports_credentials=True,
+        allow_headers=['Content-Type', 'Authorization', 'X-CSRF-Token'],
+        methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    )
+
+    # Structured non-sensitive request logging
+    logging.basicConfig(
+        level=logging.INFO,
+        format='%(asctime)s %(levelname)s %(name)s %(message)s'
+    )
+    req_logger = logging.getLogger('spendwise.http')
     app.teardown_appcontext(close_db)
 
     # Initialize & migrate database safely
-    init_and_migrate_db(app.config['DATABASE_PATH'])
+    init_and_migrate_db(
+        db_path=app.config['DATABASE_PATH'],
+        db_url=app.config.get('DATABASE_URL', '')
+    )
 
     # Register modular blueprints
     for bp in (auth_bp, tx_bp, budget_bp, dashboard_bp, goals_bp, subs_bp, mobile_bp, ai_bp, settings_bp):
         app.register_blueprint(bp)
 
+    @app.before_request
+    def start_timer():
+        g._req_start = time.monotonic()
+
     @app.after_request
-    def apply_security_headers(response):
+    def apply_security_headers_and_log(response):
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['X-Frame-Options'] = 'DENY'
         response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
+        if hasattr(g, '_req_start'):
+            ms = round((time.monotonic() - g._req_start) * 1000, 1)
+            req_logger.info('%s %s %s %sms', request.method, request.path, response.status_code, ms)
         return response
+
+    @app.route('/api/health', methods=['GET'])
+    def health_check():
+        """Production health check endpoint (never exposes secrets or connection strings)."""
+        backend_type = 'postgresql' if is_postgres_configured() else 'sqlite'
+        try:
+            db = get_db()
+            db.execute('SELECT 1').fetchone()
+            return jsonify({
+                'status': 'ok',
+                'database': 'connected',
+                'backend': backend_type,
+            }), 200
+        except Exception:
+            return jsonify({
+                'status': 'degraded',
+                'database': 'error',
+                'backend': backend_type,
+            }), 503
 
     @app.route('/')
     def home():
@@ -128,4 +172,5 @@ app = create_app()
 
 if __name__ == '__main__':
     debug_mode = os.environ.get('FLASK_DEBUG', '1') == '1'
-    app.run(debug=debug_mode)
+    port = int(os.environ.get('PORT', '5000'))
+    app.run(host='0.0.0.0', port=port, debug=debug_mode)

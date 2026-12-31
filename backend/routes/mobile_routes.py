@@ -46,7 +46,7 @@ def submit_for_review():
     is_dup = detect_duplicate_transaction(db, uid, amount, merchant, tx_date, reference_id)
     now = datetime.now(timezone.utc).isoformat()
 
-    cur = db.execute(
+    pending_id = db.insert_returning_id(
         '''INSERT INTO pending_notifications
            (user_id, app_name, merchant, amount, reference_id, transaction_date,
             suggested_category, transaction_type, status, is_duplicate, created_at)
@@ -67,7 +67,7 @@ def submit_for_review():
     )
     db.commit()
 
-    row = db.execute('SELECT * FROM pending_notifications WHERE id = ?', (cur.lastrowid,)).fetchone()
+    row = db.execute('SELECT * FROM pending_notifications WHERE id = ?', (pending_id,)).fetchone()
     return jsonify({'review_item': dict(row)}), 201
 
 
@@ -126,7 +126,7 @@ def confirm_review():
     notes = (data.get('notes') or f"Confirmed from {app_name} notification").strip()
     tx_uuid = (data.get('uuid') or str(uuid.uuid4())).strip()
 
-    cur = db.execute(
+    tx_id = db.insert_returning_id(
         '''INSERT INTO transactions
            (user_id, uuid, description, amount, transaction_type, category,
             payment_method, merchant, notes, transaction_date, created_at,
@@ -136,7 +136,7 @@ def confirm_review():
          notes, tx_date, now, now, ref_id)
     )
     db.commit()
-    tx = db.execute('SELECT * FROM transactions WHERE id = ?', (cur.lastrowid,)).fetchone()
+    tx = db.execute('SELECT * FROM transactions WHERE id = ?', (tx_id,)).fetchone()
     return jsonify({'transaction': dict(tx)}), 201
 
 

@@ -284,8 +284,13 @@ def compute_analytics_report(conn, user_id: int, month: str = None):
 
     # Weekly (last 8 weeks)
     start_8w = (today - timedelta(days=55)).isoformat()
+    week_expr = (
+        "to_char(transaction_date::date, 'IYYY-\"W\"IW')"
+        if getattr(conn, 'is_postgres', False)
+        else "strftime('%Y-W%W', transaction_date)"
+    )
     weekly_rows = conn.execute(
-        '''SELECT strftime('%Y-W%W', transaction_date) AS week,
+        f'''SELECT {week_expr} AS week,
                   COALESCE(SUM(CASE WHEN transaction_type = 'expense' THEN amount ELSE 0 END), 0) AS expense,
                   COALESCE(SUM(CASE WHEN transaction_type = 'income' THEN amount ELSE 0 END), 0) AS income
            FROM transactions WHERE user_id = ? AND is_deleted = 0 AND transaction_date >= ?

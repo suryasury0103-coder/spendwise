@@ -59,13 +59,13 @@ def create_goal():
 
     now = datetime.now(timezone.utc).isoformat()
     db = get_db()
-    cur = db.execute(
+    new_id = db.insert_returning_id(
         '''INSERT INTO savings_goals (user_id, name, target_amount, current_amount, target_date, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?)''',
         (uid, name, target_amount, current_amount, target_date[:10], now, now)
     )
     db.commit()
-    row = db.execute('SELECT * FROM savings_goals WHERE id = ?', (cur.lastrowid,)).fetchone()
+    row = db.execute('SELECT * FROM savings_goals WHERE id = ?', (new_id,)).fetchone()
     return jsonify({'goal': _serialize_goal(row)}), 201
 
 

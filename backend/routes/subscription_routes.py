@@ -71,14 +71,14 @@ def create_subscription():
 
     now = datetime.now(timezone.utc).isoformat()
     db = get_db()
-    cur = db.execute(
+    new_id = db.insert_returning_id(
         '''INSERT INTO subscriptions
            (user_id, name, amount, frequency, next_payment_date, category, is_active, notes, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)''',
         (uid, name, amount, frequency, next_date, category, notes, now, now)
     )
     db.commit()
-    row = db.execute('SELECT * FROM subscriptions WHERE id = ?', (cur.lastrowid,)).fetchone()
+    row = db.execute('SELECT * FROM subscriptions WHERE id = ?', (new_id,)).fetchone()
     return jsonify({'subscription': dict(row)}), 201
 
 

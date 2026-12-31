@@ -90,7 +90,7 @@ def create_transaction():
     now = datetime.now(timezone.utc).isoformat()
 
     db = get_db()
-    cur = db.execute(
+    new_id = db.insert_returning_id(
         '''INSERT INTO transactions
            (user_id, uuid, description, amount, transaction_type, category,
             payment_method, merchant, notes, transaction_date, created_at,
@@ -100,7 +100,7 @@ def create_transaction():
          merchant, notes, tx_date, now, now, source, reference_id)
     )
     db.commit()
-    row = db.execute('SELECT * FROM transactions WHERE id = ?', (cur.lastrowid,)).fetchone()
+    row = db.execute('SELECT * FROM transactions WHERE id = ?', (new_id,)).fetchone()
     return jsonify({'transaction': dict(row)}), 201
 
 
