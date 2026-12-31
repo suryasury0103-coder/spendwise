@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SpendWise — AI Personal Finance</title>
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body data-authenticated="{{ 'true' if is_authenticated else 'false' }}">
+
+<!-- AUTHENTICATION SCREEN -->
+<div id="auth-screen" class="auth-screen {% if is_authenticated %}hidden{% endif %}">
+    <div class="auth-card">
+        <div class="brand-header">
+            <div class="brand-logo"><i data-lucide="wallet"></i></div>
+            <div>
+                <h1>SpendWise</h1>
+                <p class="subtitle">Privacy-First AI Personal Finance</p>
+            </div>
+        </div>
+        <div class="auth-tabs">
+            <button type="button" class="auth-tab active" data-auth-tab="login">Sign In</button>
+            <button type="button" class="auth-tab" data-auth-tab="register">Create Account</button>
+        </div>
+
+        <form id="login-form" class="auth-form">
+            <div class="form-group">
+                <label>Username or Email</label>
+                <input type="text" id="login-identifier" placeholder="you@example.com" required>
+            </div>
+            <div class="form-group">
+                <label>Password</label>
+                <input type="password" id="login-password" placeholder="••••••••" required>
+            </div>
+            <button type="submit" class="btn btn-primary btn-full">Sign In</button>
+        </form>
+
+        <form id="register-form" class="auth-form hidden">
+            <div class="form-group">
+                <label>Full Name</label>
+                <input type="text" id="reg-fullname" placeholder="Aarav Sharma" required>
+            </div>
+            <div class="form-group">
+                <label>Username</label>
+                <input type="text" id="reg-username" placeholder="aarav" minlength="3" required>
+            </div>
+            <div class="form-group">
+                <label>Email</label>
+                <input type="email" id="reg-email" placeholder="aarav@example.com" required>
+            </div>
+            <div class="form-group">
+                <label>Password (8+ chars, letters & numbers)</label>
+                <input type="password" id="reg-password" placeholder="••••••••" minlength="8" required>
+            </div>
+            <button type="submit" class="btn btn-primary btn-full">Create Account</button>
+        </form>
+
+        <div id="auth-error" class="alert alert-danger hidden"></div>
+        <p class="auth-footnote">
+            <i data-lucide="shield-check" class="icon-xs"></i>
+            Passwords hashed with Argon2id. Your financial records stay isolated to your account.
+        </p>
+    </div>
+</div>
+
+<!-- MAIN APPLICATION SHELL -->
+<div id="app-shell" class="app-shell {% if not is_authenticated %}hidden{% endif %}">
+    <aside id="sidebar" class="sidebar">
+        <div class="sidebar-brand">
+            <div class="brand-logo"><i data-lucide="wallet"></i></div>
+            <span>SpendWise</span>
+            <button id="close-sidebar-btn" class="icon-btn mobile-only" aria-label="Close menu">
+                <i data-lucide="x"></i>
+            </button>
+        </div>
+
+        <nav class="sidebar-nav">
+            <a href="#" class="nav-item active" data-section="dashboard"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></a>
+            <a href="#" class="nav-item" data-section="transactions"><i data-lucide="arrow-left-right"></i><span>Transactions</span></a>
+            <a href="#" class="nav-item" data-section="budgets"><i data-lucide="pie-chart"></i><span>Budgets</span></a>
+            <a href="#" class="nav-item" data-section="analytics"><i data-lucide="bar-chart-3"></i><span>Analytics</span></a>
+            <a href="#" class="nav-item" data-section="goals"><i data-lucide="target"></i><span>Savings Goals</span></a>
+            <a href="#" class="nav-item" data-section="subscriptions"><i data-lucide="repeat"></i><span>Subscriptions</span></a>
+            <a href="#" class="nav-item" data-section="ai"><i data-lucide="sparkles"></i><span>AI Financial Assistant</span></a>
+            <a href="#" class="nav-item" data-section="integrations"><i data-lucide="smartphone"></i><span>Payment Integration</span></a>
+            <a href="#" class="nav-item" data-section="security"><i data-lucide="shield-check"></i><span>Security &amp; Privacy</span></a>
+            <a href="#" class="nav-item" data-section="settings"><i data-lucide="settings"></i><span>Settings</span></a>
+        </nav>
+
+        <div class="sidebar-footer">
+            <div class="user-pill">
+                <div class="avatar" id="user-avatar">U</div>
+                <div class="user-meta">
+                    <div id="user-display-name" class="user-name">User</div>
+                    <div id="user-display-email" class="user-email">—</div>
+                </div>
+            </div>
+            <button id="logout-btn" class="btn btn-ghost btn-sm btn-full">
+                <i data-lucide="log-out"></i> Sign Out
+            </button>
+        </div>
+    </aside>
+
+    <main class="main-content">
+        <header class="topbar">
+            <div class="topbar-left">
+                <button id="open-sidebar-btn" class="icon-btn mobile-only" aria-label="Open menu">
+                    <i data-lucide="menu"></i>
+                </button>
+                <h2 id="page-title">Dashboard</h2>
+            </div>
+            <div class="topbar-actions">
+                <button id="quick-add-tx-btn" class="btn btn-primary btn-sm">
+                    <i data-lucide="plus"></i> Add Transaction
+                </button>
+            </div>
+        </header>
+
+        <div id="toast-container" class="toast-container"></div>
+
+        <!-- 1. DASHBOARD -->
+        <section id="section-dashboard" class="view-section">
+            <div id="dash-budget-alert" class="alert hidden"></div>
+
+            <div class="kpi-grid">
+                <div class="kpi-card">
+                    <div class="kpi-label">Total Income <i data-lucide="trending-up" class="text-cyan"></i></div>
+                    <div class="kpi-value" id="kpi-total-income">₹0.00</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Total Expenses <i data-lucide="trending-down" class="text-rose"></i></div>
+                    <div class="kpi-value" id="kpi-total-expenses">₹0.00</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Current Balance <i data-lucide="wallet" class="text-violet"></i></div>
+                    <div class="kpi-value" id="kpi-balance">₹0.00</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Monthly Savings <i data-lucide="piggy-bank" class="text-emerald"></i></div>
+                    <div class="kpi-value" id="kpi-monthly-savings">₹0.00</div>
+                    <div class="kpi-sub" id="kpi-savings-pct">0% of monthly income</div>
+                </div>
+                <div class="kpi-card">
+                    <div class="kpi-label">Monthly Budget Usage <i data-lucide="gauge" class="text-cyan"></i></div>
+                    <div class="kpi-value" id="kpi-budget-usage">0%</div>
+                    <div class="progress-track"><div id="kpi-budget-bar" class="progress-fill" style="width: 0%"></div></div>
+                    <div class="kpi-sub" id="kpi-budget-sub">No budget set</div>
+                </div>
+                <div class="kpi-card health-card">
+                    <div class="kpi-label">Financial Health Score <i data-lucide="activity" class="text-violet"></i></div>
+                    <div class="health-score-row">
+                        <span class="kpi-value" id="kpi-health-score">0</span><span class="score-max">/100</span>
+                    </div>
+                    <div class="kpi-sub" id="kpi-health-breakdown">Rule-based score</div>
+                    <div class="disclaimer-tiny">Not a certified financial assessment.</div>
+                </div>
+            </div>
+
+            <div class="charts-grid">
+                <div class="card">
+                    <div class="card-header"><h3>Monthly Income vs Expenses</h3></div>
+                    <div class="chart-wrap"><canvas id="chart-income-expense"></canvas></div>
+                </div>
+                <div class="card">
+                    <div class="card-header"><h3>Expense Category Distribution</h3></div>
+                    <div class="chart-wrap"><canvas id="chart-category-dist"></canvas></div>
+                </div>
+            </div>
+
+            <div class="charts-grid">
+                <div class="card">
+                    <div class="card-header"><h3>14-Day Spending Trend</h3></div>
+                    <div class="chart-wrap"><canvas id="chart-spending-trend"></canvas></div>
+                </div>
+                <div class="card">
+                    <div class="card-header">
+                        <h3>Recent Transactions</h3>
+                        <a href="#" class="link-accent" data-nav-jump="transactions">View all</a>
+                    </div>
+                    <div id="dash-recent-tx" class="list-stack"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. TRANSACTIONS -->
+        <section id="section-transactions" class="view-section hidden">
+            <div class="card">
+                <div class="toolbar">
+                    <input type="text" id="tx-search" placeholder="Search description, merchant, notes...">
+                    <select id="tx-filter-category">
+                        <option value="All">All Categories</option>
+                        {% for cat in categories %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}
+                    </select>
+                    <select id="tx-filter-method">
+                        <option value="All">All Methods</option>
+                        {% for pm in payment_methods %}<option value="{{ pm }}">{{ pm }}</option>{% endfor %}
+                    </select>
+                    <input type="date" id="tx-filter-from" title="From date">
+                    <input type="date" id="tx-filter-to" title="To date">
+                    <button id="tx-export-csv" class="btn btn-secondary btn-sm"><i data-lucide="download"></i> CSV</button>
+                </div>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Date</th><th>Description / Merchant</th><th>Category</th>
+                                <th>Method</th><th>Source</th><th>Amount</th><th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tx-table-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. BUDGETS -->
+        <section id="section-budgets" class="view-section hidden">
+            <div class="two-col">
+                <div class="card">
+                    <h3>Monthly Overall Budget</h3>
+                    <form id="monthly-budget-form" class="inline-form">
+                        <input type="number" id="monthly-budget-input" placeholder="Enter monthly budget (₹)" min="1" step="0.01" required>
+                        <button type="submit" class="btn btn-primary">Save Budget</button>
+                    </form>
+                    <div id="budget-summary-box" class="mt-16"></div>
+                    <div id="budget-prediction-box" class="prediction-box mt-16"></div>
+                </div>
+                <div class="card">
+                    <h3>Category Budgets</h3>
+                    <form id="category-budget-form" class="inline-form">
+                        <select id="cat-budget-name">
+                            {% for cat in categories %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}
+                        </select>
+                        <input type="number" id="cat-budget-amount" placeholder="Limit (₹)" min="1" step="0.01" required>
+                        <button type="submit" class="btn btn-primary">Set</button>
+                    </form>
+                    <div id="category-budgets-list" class="list-stack mt-16"></div>
+                </div>
+            </div>
+            <div class="card mt-16">
+                <h3>Budget History</h3>
+                <div id="budget-history-list" class="list-stack mt-12"></div>
+            </div>
+        </section>
+
+        <!-- 4. ANALYTICS -->
+        <section id="section-analytics" class="view-section hidden">
+            <div class="card">
+                <div class="toolbar">
+                    <input type="month" id="analytics-month-picker">
+                    <div class="btn-group">
+                        <button id="analytics-export-csv" class="btn btn-secondary btn-sm"><i data-lucide="file-spreadsheet"></i> Export CSV</button>
+                        <button id="analytics-export-pdf" class="btn btn-primary btn-sm"><i data-lucide="file-text"></i> Download PDF</button>
+                    </div>
+                </div>
+                <div id="analytics-highlights" class="kpi-grid mt-16"></div>
+            </div>
+            <div class="charts-grid mt-16">
+                <div class="card"><h3>Daily Expenses (Selected Month)</h3><div class="chart-wrap"><canvas id="chart-analytics-daily"></canvas></div></div>
+                <div class="card"><h3>Weekly Spending (Last 8 Weeks)</h3><div class="chart-wrap"><canvas id="chart-analytics-weekly"></canvas></div></div>
+            </div>
+            <div class="card mt-16">
+                <h3>Annual Income vs Expenses</h3>
+                <div class="chart-wrap"><canvas id="chart-analytics-annual"></canvas></div>
+            </div>
+        </section>
+
+        <!-- 5. SAVINGS GOALS -->
+        <section id="section-goals" class="view-section hidden">
+            <div class="card">
+                <h3>Create Savings Goal</h3>
+                <form id="goal-form" class="inline-form">
+                    <input type="text" id="goal-name" placeholder="e.g., Emergency Fund, Laptop" required>
+                    <input type="number" id="goal-target" placeholder="Target (₹)" min="1" step="0.01" required>
+                    <input type="number" id="goal-current" placeholder="Saved so far (₹)" min="0" step="0.01" value="0">
+                    <input type="date" id="goal-date" required>
+                    <button type="submit" class="btn btn-primary">Add Goal</button>
+                </form>
+            </div>
+            <div id="goals-grid" class="kpi-grid mt-16"></div>
+        </section>
+
+        <!-- 6. SUBSCRIPTIONS -->
+        <section id="section-subscriptions" class="view-section hidden">
+            <div id="subs-reminders-banner" class="alert alert-info hidden"></div>
+            <div class="card">
+                <h3>Add Recurring Payment / Subscription</h3>
+                <form id="sub-form" class="inline-form">
+                    <input type="text" id="sub-name" placeholder="Netflix, Rent, Internet..." required>
+                    <input type="number" id="sub-amount" placeholder="Amount (₹)" min="1" step="0.01" required>
+                    <select id="sub-frequency">
+                        <option value="monthly">Monthly</option>
+                        <option value="weekly">Weekly</option>
+                        <option value="quarterly">Quarterly</option>
+                        <option value="yearly">Yearly</option>
+                    </select>
+                    <input type="date" id="sub-next-date" required>
+                    <select id="sub-category">
+                        {% for cat in categories %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}
+                    </select>
+                    <button type="submit" class="btn btn-primary">Add</button>
+                </form>
+            </div>
+            <div class="card mt-16">
+                <div class="card-header">
+                    <h3>Active &amp; Paused Subscriptions</h3>
+                    <span id="subs-monthly-est" class="badge">Est. Monthly: ₹0</span>
+                </div>
+                <div id="subs-list" class="list-stack mt-12"></div>
+            </div>
+        </section>
+
+        <!-- 7. AI FINANCIAL ASSISTANT -->
+        <section id="section-ai" class="view-section hidden">
+            <div class="card">
+                <div class="card-header">
+                    <h3>AI Financial Assistant</h3>
+                    <span class="badge badge-cyan">Grounded in your SQLite records</span>
+                </div>
+                <p class="secondary-text">Answers use exact database calculations for facts and clearly separate projections. Never invents transactions.</p>
+                <div class="chip-row mt-12">
+                    <button class="chip ai-prompt-chip">Where am I spending most?</button>
+                    <button class="chip ai-prompt-chip">How much did I spend on food this month?</button>
+                    <button class="chip ai-prompt-chip">Compare my expenses with last month</button>
+                    <button class="chip ai-prompt-chip">Am I likely to exceed my budget?</button>
+                    <button class="chip ai-prompt-chip">Can I afford a purchase of ₹15,000?</button>
+                </div>
+                <div id="ai-chat-log" class="chat-log mt-16"></div>
+                <form id="ai-chat-form" class="inline-form mt-12">
+                    <input type="text" id="ai-question-input" placeholder="Ask about your spending, budget, or savings..." required>
+                    <button type="submit" class="btn btn-primary"><i data-lucide="send"></i> Ask</button>
+                </form>
+            </div>
+        </section>
+
+        <!-- 8. PAYMENT INTEGRATION -->
+        <section id="section-integrations" class="view-section hidden">
+            <div class="two-col">
+                <div class="card">
+                    <h3>Android UPI Notification Listener</h3>
+                    <p class="secondary-text mt-8">
+                        Uses Android's official <code>NotificationListenerService</code> with explicit user consent.
+                        Never reads UPI PINs, OTPs, CVVs, or raw banking databases. Raw notification text is discarded after local parsing.
+                    </p>
+                    <div id="integration-controls" class="mt-16"></div>
+                </div>
+                <div class="card">
+                    <h3>Simulate / Test Notification Review</h3>
+                    <p class="secondary-text mt-8">Test the backend review &amp; duplicate detection pipeline:</p>
+                    <form id="test-notif-form" class="mt-12">
+                        <div class="form-row">
+                            <select id="notif-app">
+                                <option>Google Pay</option><option>PhonePe</option><option>Paytm</option><option>BHIM UPI</option>
+                            </select>
+                            <input type="text" id="notif-merchant" placeholder="Merchant (e.g., Swiggy)" required>
+                        </div>
+                        <div class="form-row mt-8">
+                            <input type="number" id="notif-amount" placeholder="Amount (₹)" min="1" step="0.01" required>
+                            <input type="text" id="notif-ref" placeholder="UPI Ref (optional)">
+                        </div>
+                        <button type="submit" class="btn btn-primary mt-12">Send to Review Queue</button>
+                    </form>
+                </div>
+            </div>
+            <div class="card mt-16">
+                <h3>Pending Notification Reviews</h3>
+                <div id="pending-reviews-list" class="list-stack mt-12"></div>
+            </div>
+        </section>
+
+        <!-- 9. SECURITY & PRIVACY -->
+        <section id="section-security" class="view-section hidden">
+            <div class="two-col">
+                <div class="card">
+                    <h3>Change Password</h3>
+                    <form id="change-password-form" class="mt-12">
+                        <div class="form-group"><label>Current Password</label><input type="password" id="cp-current" required></div>
+                        <div class="form-group"><label>New Password</label><input type="password" id="cp-new" minlength="8" required></div>
+                        <button type="submit" class="btn btn-primary">Update Password</button>
+                    </form>
+                </div>
+                <div class="card">
+                    <h3>Data Ownership &amp; Privacy</h3>
+                    <p class="secondary-text mt-8">
+                        Your data is stored in SQLite scoped strictly to your authenticated user ID.
+                        Passwords use Argon2id. Encrypted backups use Fernet (AES-128-CBC + HMAC-SHA256).
+                    </p>
+                    <div class="btn-stack mt-16">
+                        <button id="privacy-export-json" class="btn btn-secondary"><i data-lucide="download"></i> Export All Data (JSON)</button>
+                        <button id="privacy-export-enc" class="btn btn-secondary"><i data-lucide="lock"></i> Download Encrypted Backup (.enc)</button>
+                        <button id="privacy-delete-records" class="btn btn-danger-outline"><i data-lucide="trash-2"></i> Delete All Financial Records</button>
+                        <button id="privacy-delete-account" class="btn btn-danger"><i data-lucide="user-x"></i> Delete Account Permanently</button>
+                    </div>
+                </div>
+            </div>
+            <div class="card mt-16">
+                <h3>Active Sessions</h3>
+                <div id="active-sessions-list" class="list-stack mt-12"></div>
+            </div>
+        </section>
+
+        <!-- 10. SETTINGS -->
+        <section id="section-settings" class="view-section hidden">
+            <div class="card">
+                <h3>Application &amp; Privacy Settings</h3>
+                <form id="settings-form" class="settings-grid mt-16">
+                    <div class="form-group">
+                        <label>Display Currency</label>
+                        <select id="set-currency"><option value="INR">INR (₹)</option><option value="USD">USD ($)</option><option value="EUR">EUR (€)</option></select>
+                    </div>
+                    <div class="form-group">
+                        <label>AI Assistant Provider</label>
+                        <select id="set-ai-provider"><option value="local">Local Deterministic Engine</option><option value="openai_compatible">External OpenAI-Compatible API</option></select>
+                    </div>
+                    <label class="toggle-row"><input type="checkbox" id="set-ai-enabled"> Enable AI Financial Assistant</label>
+                    <label class="toggle-row"><input type="checkbox" id="set-cloud-sync"> Enable Cloud Synchronization</label>
+                    <label class="toggle-row"><input type="checkbox" id="set-biometric"> Require Biometric Lock on Android</label>
+                    <label class="toggle-row"><input type="checkbox" id="set-income-track"> Track Incoming UPI Credit Notifications</label>
+                    <button type="submit" class="btn btn-primary">Save Settings</button>
+                </form>
+            </div>
+        </section>
+    </main>
+</div>
+
+<!-- TRANSACTION ADD / EDIT MODAL -->
+<div id="tx-modal" class="modal hidden">
+    <div class="modal-card">
+        <div class="modal-header">
+            <h3 id="tx-modal-title">Add Transaction</h3>
+            <button id="tx-modal-close" class="icon-btn"><i data-lucide="x"></i></button>
+        </div>
+        <form id="tx-modal-form">
+            <input type="hidden" id="tx-edit-id">
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Type</label>
+                    <select id="tx-type"><option value="expense">Expense</option><option value="income">Income</option></select>
+                </div>
+                <div class="form-group">
+                    <label>Amount (₹)</label>
+                    <input type="number" id="tx-amount" min="0.01" step="0.01" required>
+                </div>
+            </div>
+            <div class="form-group">
+                <label>Description</label>
+                <input type="text" id="tx-description" placeholder="e.g., Dinner at Swiggy" required>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Merchant</label>
+                    <input type="text" id="tx-merchant" placeholder="e.g., Swiggy">
+                </div>
+                <div class="form-group">
+                    <label>Category <span id="tx-cat-hint" class="hint-cyan"></span></label>
+                    <select id="tx-category">
+                        {% for cat in categories %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Payment Method</label>
+                    <select id="tx-method">
+                        {% for pm in payment_methods %}<option value="{{ pm }}">{{ pm }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Date</label>
+                    <input type="date" id="tx-date" required>
+                </div>
+            </div>
+            <div class="form-group">
+                <label>Notes</label>
+                <input type="text" id="tx-notes" placeholder="Optional notes...">
+            </div>
+            <button type="submit" class="btn btn-primary btn-full mt-12">Save Transaction</button>
+        </form>
+    </div>
+</div>
+
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

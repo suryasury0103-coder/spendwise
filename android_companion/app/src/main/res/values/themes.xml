@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.SpendWise" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#8B5CF6</item>
+        <item name="colorSecondary">#22D3EE</item>
+        <item name="android:windowBackground">#080D1A</item>
+    </style>
+</resources>

@@ -1,0 +1,40 @@
+# Python & Flask
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Databases & Backups
+*.db
+*.sqlite
+*.sqlite3
+*.enc
+backups/
+
+# Node / Expo
+node_modules/
+mobile_app/.expo/
+mobile_app/dist/
+mobile_app/web-build/
+mobile_app/android/.gradle/
+mobile_app/android/app/build/
+
+# Android Studio / Gradle
+android_companion/.gradle/
+android_companion/.idea/
+android_companion/local.properties
+android_companion/build/
+android_companion/app/build/
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+*.log
