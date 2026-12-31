@@ -59,3 +59,15 @@
   - Added structured non-sensitive HTTP request timing logs (`method path status duration_ms`).
   - Bound `PORT` env var (`0.0.0.0:$PORT`) for Render/Gunicorn compatibility.
 - **`.env.example`:** Added `PORT`, `DATABASE_URL`, and `CORS_ORIGINS`.
+
+---
+
+## Phase 4: Unified Expo + Kotlin Mobile Architecture
+
+### What Was Created
+- **`mobile_app/` (Expo React Native + TypeScript):**
+  - `package.json`, `app.json`, `tsconfig.json`, `index.js`, `App.tsx`: Unified mobile & web UI covering Login/Register, Dashboard, Transactions, Budgets, AI Assistant, and UPI Notification Review with offline AsyncStorage queue + `/api/sync`.
+  - `src/api/client.ts`: JWT-authenticated REST client targeting the Flask backend.
+  - `src/native/SpendWiseNative.ts`: TypeScript bridge for `SpendWiseNativeModule`.
+  - `plugins/withSpendWiseNative.js`: Expo Config Plugin registering the single `SpendWiseNotificationListenerService` and `SpendWiseNativePackage` during `expo prebuild` (for Expo Development Builds, not Expo Go).
+  - `android_native_src/SpendWiseNativeModule.kt`, `SpendWiseNativePackage.kt`, `SpendWiseNotificationListenerService.kt`: Kotlin native module bridging `NotificationListenerService`, `BiometricPrompt`, and `DeviceEventEmitter` without duplicating notification listeners.
