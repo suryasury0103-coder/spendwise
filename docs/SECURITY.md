@@ -14,7 +14,9 @@
 - Never collects UPI PIN, OTP, CVV, or bank passwords, and discards raw notification text immediately after local parsing.
 - Stores JWT tokens in `EncryptedSharedPreferences` (AES-256-GCM / AES-256-SIV) and supports `BiometricPrompt` app lock.
 
-## 3. Storage & Encryption Honesty
-- Standard SQLite (`database.db`) is **not** encrypted at rest by default.
+## 3. Storage, Supabase RLS & Encryption Honesty
+- Local development SQLite (`database.db`) is **not** encrypted at rest by default.
+- Production Supabase PostgreSQL uses SSL (`sslmode=require`) and Row Level Security (`ENABLE ROW LEVEL SECURITY` on all 12 tables with `app.current_user_id` isolation policies in `database/postgres_schema.sql`).
+- Keep `DATABASE_URL`, `SECRET_KEY`, and `JWT_SECRET_KEY` strictly on the Render backend; never expose them in Expo, Vercel, or GitHub.
 - For encrypted portability, `/api/sync/backup` produces a Fernet-encrypted (`AES-128-CBC + HMAC-SHA256`) payload using `BACKUP_ENCRYPTION_KEY` or a user-supplied passphrase.
-- Production deployments must run behind HTTPS (e.g., Nginx/Caddy TLS termination) with `HTTPS_ONLY_COOKIES=1` and strong random `SECRET_KEY` / `JWT_SECRET_KEY` values in `.env`.
+- Production deployments must run behind HTTPS with `HTTPS_ONLY_COOKIES=1` and strong random `SECRET_KEY` / `JWT_SECRET_KEY` values.

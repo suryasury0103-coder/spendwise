@@ -4,6 +4,9 @@ All `/api/*` endpoints (except `/api/auth/register` and `/api/auth/login`) requi
 - **Bearer JWT** (`Authorization: Bearer <token>`) for Android/mobile clients, or
 - **Flask Session Cookie + `X-CSRF-Token` header** for web browser clients.
 
+## Health Check
+- `GET /api/health` — Returns application and database connectivity status (`{"status": "ok", "database": "connected", "backend": "postgresql"|"sqlite"}`) without exposing secrets.
+
 ## Authentication
 - `POST /api/auth/register` — Register user (`username`, `email`, `password`, `full_name`). Claims legacy records on first user.
 - `POST /api/auth/login` — Authenticate and receive JWT + CSRF token.

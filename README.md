@@ -35,3 +35,21 @@ SpendWise upgrades the original Smart Expense Tracker into a full-stack personal
   ```
 - **Android Companion App:**
   Open `android_companion/` in Android Studio (JDK 17, Android SDK 35) and run `./gradlew test` or deploy to an emulator/device. For Android emulator, use backend URL `http://10.0.2.2:5000`.
+
+## Production Hosting (Supabase + Render + Vercel)
+- **Supabase (PostgreSQL):**
+  1. Create a Supabase project and copy the PostgreSQL connection string (`DATABASE_URL`).
+  2. Apply `database/postgres_schema.sql` (or run `python scripts/migrate_sqlite_to_postgres.py --sqlite database.db` with `DATABASE_URL` set to migrate existing SQLite data safely).
+- **Render (Flask + Gunicorn):**
+  1. Connect your GitHub repository; Render reads `render.yaml` (`gunicorn app:app --bind 0.0.0.0:$PORT`, health check `/api/health`).
+  2. Set `DATABASE_URL` and `CORS_ORIGINS` in Render's Environment dashboard.
+- **Vercel (Expo Web Frontend):**
+  1. Connect the same GitHub repository; Vercel reads `vercel.json` (`cd mobile_app && npx expo export --platform web`).
+  2. Set `EXPO_PUBLIC_API_URL` to your Render backend URL.
+- **Android Development Build (`mobile_app/`):**
+  ```bash
+  cd mobile_app
+  npm install
+  npx expo prebuild --platform android
+  npx expo run:android
+  ```

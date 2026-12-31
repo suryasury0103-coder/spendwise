@@ -147,3 +147,45 @@ def test_mobile_review_duplicate_and_offline_sync(client):
     })
     assert sync_res.status_code == 200
     assert sync_res.get_json()['applied'] == 1
+
+
+def test_health_endpoint_and_postgres_helpers(client, tmp_path):
+    res = client.get('/api/health')
+    assert res.status_code == 200
+    data = res.get_json()
+    assert data['status'] == 'ok'
+    assert data['database'] == 'connected'
+    assert data['backend'] == 'sqlite'
+
+    from backend.db import _translate_qmark_to_percent, _ensure_ssl_url
+    assert _translate_qmark_to_percent("SELECT * FROM t WHERE a = ? AND b = '?'") == "SELECT * FROM t WHERE a = %s AND b = '?'"
+    assert "sslmode=require" in _ensure_ssl_url("postgres://user:pass@db.supabase.co:5432/postgres")
+
+
+def test_security_sessions_rate_limit_and_privacy(client):
+    headers, _ = register_and_headers(client, "secuser", "sec@test.com", "StrongPass1")
+
+    # Active sessions & change password
+    sess = client.get('/api/auth/sessions', headers=headers)
+    assert sess.status_code == 200
+    assert len(sess.get_json()['sessions']) == 1
+
+    cp = client.post('/api/auth/change-password', headers=headers, json={
+        'current_password': 'StrongPass1',
+        'new_password': 'NewStrongPass2'
+    })
+    assert cp.status_code == 200
+
+    # Encrypted backup & privacy export
+    enc = client.get('/api/sync/backup', headers=headers)
+    assert enc.status_code == 200
+    assert len(enc.data) > 20
+
+    exp = client.get('/api/privacy/export', headers=headers)
+    assert exp.status_code == 200
+    assert exp.get_json()['user']['username'] == 'secuser'
+
+    # Delete account
+    del_acc = client.post('/api/privacy/delete-account', headers=headers)
+    assert del_acc.status_code == 200
+    assert client.get('/api/transactions', headers=headers).status_code == 401

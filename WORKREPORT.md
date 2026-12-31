@@ -71,3 +71,26 @@
   - `src/native/SpendWiseNative.ts`: TypeScript bridge for `SpendWiseNativeModule`.
   - `plugins/withSpendWiseNative.js`: Expo Config Plugin registering the single `SpendWiseNotificationListenerService` and `SpendWiseNativePackage` during `expo prebuild` (for Expo Development Builds, not Expo Go).
   - `android_native_src/SpendWiseNativeModule.kt`, `SpendWiseNativePackage.kt`, `SpendWiseNotificationListenerService.kt`: Kotlin native module bridging `NotificationListenerService`, `BiometricPrompt`, and `DeviceEventEmitter` without duplicating notification listeners.
+
+---
+
+## Phase 5–8: Security Audit, Testing, Hosting Readiness & Final Verification
+
+### Security & Privacy Audit
+- Verified `git ls-files`: `.env`, `database.db`, and `.enc` backups are excluded via `.gitignore` and not tracked.
+- Verified Argon2id hashing, HS256 JWT + DB-backed session revocation, CSRF validation, auth rate limiting, parameterized SQL queries, and `HttpOnly`/`SameSite=Lax` cookies.
+- Verified Android `NotificationParser.kt` ignores OTPs, failed payments, promos, balance alerts, and incoming credits (unless opted in) and discards raw notification text.
+
+### Tests Executed
+- `python -m pytest -v`: **7/7 passed** (`3.21s`) — covers legacy migration, auth & user isolation, budgets/goals/subscriptions/PDF analytics, AI assistant facts, mobile review/duplicate detection/offline sync, `/api/health`, PostgreSQL query translation/SSL helper, password change, encrypted backup, privacy export, and account deletion.
+- `android_companion\gradlew.bat test --no-daemon`: Timed out/cancelled in sandbox (requires Android SDK / Gradle network download); not marked as passed.
+
+### Hosting Readiness Files Created
+- `render.yaml` & `Procfile` (Gunicorn WSGI, `$PORT` binding, `/api/health` check)
+- `vercel.json` (Expo Web build & SPA rewrites)
+- `database/postgres_schema.sql` & `scripts/migrate_sqlite_to_postgres.py` (Supabase PostgreSQL + RLS)
+
+### Remaining Blockers (Require User Accounts / Credentials)
+1. **Supabase:** Provide `DATABASE_URL` and run `python scripts/migrate_sqlite_to_postgres.py` to execute and verify live PostgreSQL migration.
+2. **Render & Vercel:** Connect GitHub repository and set `DATABASE_URL`, `CORS_ORIGINS`, and `EXPO_PUBLIC_API_URL` in hosting dashboards.
+3. **Android Studio / Expo Dev Build:** Run `cd mobile_app && npm install && npx expo prebuild --platform android` and `./gradlew test` with Android SDK 35 + JDK 17.
