@@ -246,7 +246,10 @@ def compute_financial_health_score(conn, user_id: int, monthly_income: float,
         (user_id,)
     ).fetchall()
     if goals:
-        avg_prog = sum(min(g['current_amount'] / g['target_amount'], 1.0) for g in goals if g['target_amount'] > 0) / len(goals)
+        avg_prog = sum(
+            min(float(g['current_amount']) / float(g['target_amount']), 1.0)
+            for g in goals if float(g['target_amount']) > 0
+        ) / len(goals)
         goal_pts = round(avg_prog * 25.0, 1)
     else:
         goal_pts = 10.0
