@@ -36,6 +36,10 @@ def _get_pg_pool(db_url: str):
     from psycopg_pool import ConnectionPool
 
     norm_url = _ensure_ssl_url(db_url)
+    # Prefer Supabase Transaction Pooler (6543) over Session Pooler (5432) to avoid max_clients limits
+    if 'pooler.supabase.com:5432' in norm_url and os.environ.get('DB_FORCE_SESSION_POOLER', '') != '1':
+        norm_url = norm_url.replace('pooler.supabase.com:5432', 'pooler.supabase.com:6543')
+
     if norm_url not in _pg_pools:
         conn_kwargs = {'row_factory': dict_row}
         if _is_transaction_pooler(norm_url):
@@ -43,9 +47,9 @@ def _get_pg_pool(db_url: str):
             conn_kwargs['prepare_threshold'] = None
         _pg_pools[norm_url] = ConnectionPool(
             conninfo=norm_url,
-            min_size=1,
+            min_size=0,
             max_size=5,
-            max_idle=300,
+            max_idle=120,
             check=ConnectionPool.check_connection,
             kwargs=conn_kwargs,
             open=True,

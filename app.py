@@ -85,6 +85,7 @@ def create_app(config_overrides=None):
                 'backend': backend_type,
             }), 200
         except Exception:
+            req_logger.exception('Health check database error')
             return jsonify({
                 'status': 'degraded',
                 'database': 'error',
