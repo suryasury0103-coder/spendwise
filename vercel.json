@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
   "installCommand": "cd mobile_app && npm install",
   "buildCommand": "cd mobile_app && npm install && npx expo export --platform web",
   "outputDirectory": "mobile_app/dist",

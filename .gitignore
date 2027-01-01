@@ -38,3 +38,9 @@ android_companion/app/build/
 .DS_Store
 Thumbs.db
 *.log
+
+# Vercel CLI local link
+.vercel/
+
+.vercel
+.env*
