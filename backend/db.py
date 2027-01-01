@@ -132,15 +132,18 @@ class DBConnection:
         self._rls_applied_in_tx = False
 
     def close(self):
-        if self.is_postgres and self._pool is not None:
+        if self.is_postgres:
             try:
-                # Ensure any failed or uncommitted transaction is rolled back before returning to pool
+                # Ensure any failed or uncommitted transaction is rolled back
                 self._conn.rollback()
             except Exception:
                 pass
             self._rls_user_id = None
             self._rls_applied_in_tx = False
-            self._pool.putconn(self._conn)
+            if self._pool is not None:
+                self._pool.putconn(self._conn)
+            else:
+                self._conn.close()
         else:
             self._conn.close()
 
@@ -162,7 +165,24 @@ def get_db_connection(db_path=None, db_url=None) -> DBConnection:
             db_url = ''
 
     if db_url and (db_url.startswith('postgres://') or db_url.startswith('postgresql://')):
-        pool = _get_pg_pool(db_url)
+        norm_url = _ensure_ssl_url(db_url)
+        if 'pooler.supabase.com:5432' in norm_url and os.environ.get('DB_FORCE_SESSION_POOLER', '') != '1':
+            norm_url = norm_url.replace('pooler.supabase.com:5432', 'pooler.supabase.com:6543')
+
+        if _is_transaction_pooler(norm_url):
+            # Supavisor (:6543) is already a server-side transaction pooler;
+            # connect directly with short timeout to avoid client-side PoolTimeout deadlocks.
+            import psycopg
+            from psycopg.rows import dict_row
+            raw = psycopg.connect(
+                norm_url,
+                connect_timeout=8,
+                row_factory=dict_row,
+                prepare_threshold=None,
+            )
+            return DBConnection(raw, is_postgres=True, pool=None)
+
+        pool = _get_pg_pool(norm_url)
         raw = pool.getconn()
         return DBConnection(raw, is_postgres=True, pool=pool)
 
