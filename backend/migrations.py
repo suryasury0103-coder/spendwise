@@ -37,6 +37,10 @@ def init_and_migrate_db(db_path=None, db_url=None):
     conn = get_db_connection(db_path=db_path, db_url=db_url)
     try:
         if conn.is_postgres:
+            # Fast-path on production boot: skip full schema DDL if already deployed
+            reg = conn.execute("SELECT to_regclass('public.users') AS tbl").fetchone()
+            if reg and reg['tbl']:
+                return
             schema_file = os.path.abspath(
                 os.path.join(os.path.dirname(__file__), '..', 'database', 'postgres_schema.sql')
             )

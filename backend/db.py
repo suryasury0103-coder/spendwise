@@ -44,7 +44,7 @@ def _get_pg_pool(db_url: str):
         _pg_pools[norm_url] = ConnectionPool(
             conninfo=norm_url,
             min_size=1,
-            max_size=10,
+            max_size=5,
             max_idle=300,
             check=ConnectionPool.check_connection,
             kwargs=conn_kwargs,

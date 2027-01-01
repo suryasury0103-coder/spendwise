@@ -7,7 +7,7 @@ from app import create_app
 @pytest.fixture
 def client(tmp_path):
     db_file = tmp_path / "test_spendwise.db"
-    app = create_app({'TESTING': True, 'DATABASE_PATH': str(db_file)})
+    app = create_app({'TESTING': True, 'DATABASE_PATH': str(db_file), 'DATABASE_URL': ''})
     with app.test_client() as c:
         yield c
 
@@ -35,7 +35,7 @@ def test_legacy_migration_preserves_records(tmp_path):
     conn.commit()
     conn.close()
 
-    app = create_app({'TESTING': True, 'DATABASE_PATH': str(db_file)})
+    app = create_app({'TESTING': True, 'DATABASE_PATH': str(db_file), 'DATABASE_URL': ''})
     with app.test_client() as c:
         headers, _ = register_and_headers(c)
         tx_res = c.get('/api/transactions', headers=headers)
