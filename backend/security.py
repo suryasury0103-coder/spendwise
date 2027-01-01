@@ -11,8 +11,8 @@ from argon2.exceptions import VerifyMismatchError, InvalidHashError
 from flask import request, jsonify, session, current_app, g
 from .db import get_db
 
-# Argon2id password hasher (default in argon2-cffi >= 21.2)
-_ph = PasswordHasher(time_cost=2, memory_cost=65536, parallelism=2)
+# OWASP-recommended Argon2id parameters tuned for 512 MB cloud containers (19 MiB)
+_ph = PasswordHasher(time_cost=2, memory_cost=19456, parallelism=1)
 
 # In-memory sliding window rate limiter: {key: [timestamp, ...]}
 _rate_buckets = defaultdict(list)

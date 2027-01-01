@@ -1,6 +1,11 @@
+import os
 import sqlite3
 import uuid
 import pytest
+
+# Force isolated SQLite during pytest collection & execution
+os.environ['DATABASE_URL'] = ''
+
 from app import create_app
 
 
