@@ -177,3 +177,42 @@ python -c "from app import create_app; c=create_app().test_client(); print(c.get
 - **PostgreSQL-Specific Tests Still Requiring a Real Supabase Connection:**
   - Live execution of `database/postgres_schema.sql` (RLS enforcement under a restricted non-superuser role, `spendwise_auth_lookup`, `spendwise_session_lookup`, `idx_categories_system_name`).
   - Live `scripts/migrate_sqlite_to_postgres.py` run against Supabase PostgreSQL and `GET /api/health` against `DATABASE_URL`.
+
+---
+
+## Phase 11: Supabase Live Database Setup and Migration (Blocked at Step 2)
+
+### Pre-Migration Checks Completed
+- Verified `database.db` integrity (SHA-256: `9A560E24CA2EACB6989E2881F3998EA1DE732C6C9552ACF9F7DDC3180B4A880D`), 12 application tables present, unmodified.
+- Verified `DATABASE_URL` in `.env` / environment: **`DATABASE_URL_SET: False`**.
+
+### Test & Migration Status
+- **Successful Live PostgreSQL Tests:** None (blocked on missing `DATABASE_URL`).
+- **Failed Tests:** None.
+- **Skipped Steps/Tests:** Step 2 live connection, Step 3 schema deployment, Step 4 SQLite migration (`scripts/migrate_sqlite_to_postgres.py`), Step 5 live PostgreSQL count/total/API verification.
+- **Remaining Blocker:** `DATABASE_URL` is not yet configured in `.env`.
+
+---
+
+## Phase 11: Supabase Live Database Setup and Migration (Completed)
+
+### 1. Connection & Schema Deployment
+- **Target:** Supabase PostgreSQL `17.12 on aarch64-unknown-linux-gnu` via Supavisor pooler (`aws-0-ap-south-1.pooler.supabase.com:5432`, `sslmode=require`, `_is_transaction_pooler = True`).
+- **Backup Created:** `backups\database_backup_20270101_055512.db`.
+- **Original SQLite DB:** `database.db` preserved unmodified (SHA-256: `9A560E24CA2EACB6989E2881F3998EA1DE732C6C9552ACF9F7DDC3180B4A880D`).
+- **Schema Applied:** All 12 tables, indexes (`idx_categories_system_name`, `idx_tx_user_date`, `idx_tx_user_cat`, `idx_tx_user_ref`), `SECURITY DEFINER` helpers, and RLS policies deployed (`RLS_ENABLED: 12 of 12`).
+
+### 2. SQLite -> Supabase Migration & Parity Verification
+- Executed `python scripts/migrate_sqlite_to_postgres.py --sqlite database.db`: exited `0` (`Migration completed and verified successfully.`).
+- **Row Count Comparison (SQLite vs Supabase):**
+  - `categories`: `13` vs `13`
+  - `users`, `sessions`, `transactions`, `budgets`, `category_budgets`, `savings_goals`, `subscriptions`, `payment_integrations`, `pending_notifications`, `sync_records`, `user_settings`: `0` vs `0`
+- **Financial Totals (Income / Expense):** `(0.0, 0.0)` vs `(0.0, 0.0)`.
+
+### 3. Live PostgreSQL Tests Executed
+- **Successful Live PostgreSQL Tests:**
+  - `GET /api/health`: `200` (`{'backend': 'postgresql', 'database': 'connected', 'status': 'ok'}`).
+  - End-to-end API test against live Supabase (`pg_ver_a`, `pg_ver_b`): registration (`201`), transaction creation (`201`), transaction listing (`200`), cross-user delete isolation (`404`), budget creation (`200`), analytics (`200`), and test account cleanup (`200`).
+- **Failed Tests:** None.
+- **Skipped Tests:** None (note: `tests/test_spendwise.py` pytest suite was previously verified 10/10 on local SQLite; live Supabase E2E was executed directly against `create_app()`).
+- **Remaining Blockers for Production Hosting:** Connect GitHub repository to Render (`render.yaml`) and Vercel (`vercel.json`) and set `DATABASE_URL` and `CORS_ORIGINS` in Render.
