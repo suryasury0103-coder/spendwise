@@ -102,13 +102,19 @@ def decode_and_verify_token(token: str):
         return None
 
     db = get_db()
-    sess = db.execute(
-        '''SELECT s.id, s.user_id, s.revoked, s.expires_at, u.is_active
-           FROM sessions s
-           JOIN users u ON u.id = s.user_id
-           WHERE s.token_id = ? AND s.user_id = ?''',
-        (token_id, int(user_id))
-    ).fetchone()
+    if db.is_postgres:
+        sess = db.execute(
+            'SELECT * FROM spendwise_session_lookup(?, ?)',
+            (token_id, int(user_id))
+        ).fetchone()
+    else:
+        sess = db.execute(
+            '''SELECT s.id, s.user_id, s.revoked, s.expires_at, u.is_active
+               FROM sessions s
+               JOIN users u ON u.id = s.user_id
+               WHERE s.token_id = ? AND s.user_id = ?''',
+            (token_id, int(user_id))
+        ).fetchone()
 
     if not sess or sess['revoked'] or not sess['is_active']:
         return None
@@ -152,6 +158,7 @@ def get_current_user_id():
         if info:
             g.authenticated_user_id = info['user_id']
             g.authenticated_token_id = info['token_id']
+            get_db().set_rls_user(info['user_id'])
             return info['user_id']
         return None
 
@@ -159,13 +166,20 @@ def get_current_user_id():
     tok_id = session.get('token_id')
     if uid and tok_id:
         db = get_db()
-        sess = db.execute(
-            'SELECT revoked, expires_at FROM sessions WHERE token_id = ? AND user_id = ?',
-            (tok_id, uid)
-        ).fetchone()
+        if db.is_postgres:
+            sess = db.execute(
+                'SELECT revoked, expires_at FROM spendwise_session_lookup(?, ?)',
+                (tok_id, uid)
+            ).fetchone()
+        else:
+            sess = db.execute(
+                'SELECT revoked, expires_at FROM sessions WHERE token_id = ? AND user_id = ?',
+                (tok_id, uid)
+            ).fetchone()
         if sess and not sess['revoked'] and datetime.fromisoformat(sess['expires_at']) > datetime.now(timezone.utc):
             g.authenticated_user_id = uid
             g.authenticated_token_id = tok_id
+            db.set_rls_user(uid)
             return uid
         session.clear()
     return None

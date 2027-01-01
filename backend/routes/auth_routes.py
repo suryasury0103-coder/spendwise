@@ -33,10 +33,16 @@ def register():
         return jsonify({'error': msg}), 400
 
     db = get_db()
-    existing = db.execute(
-        'SELECT id FROM users WHERE LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?)',
-        (username, email)
-    ).fetchone()
+    if db.is_postgres:
+        existing = (
+            db.execute('SELECT id FROM spendwise_auth_lookup(?)', (username,)).fetchone()
+            or db.execute('SELECT id FROM spendwise_auth_lookup(?)', (email,)).fetchone()
+        )
+    else:
+        existing = db.execute(
+            'SELECT id FROM users WHERE LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?)',
+            (username, email)
+        ).fetchone()
     if existing:
         return jsonify({'error': 'Username or email is already registered.'}), 409
 
@@ -46,6 +52,8 @@ def register():
         'INSERT INTO users (username, email, password_hash, full_name, created_at) VALUES (?, ?, ?, ?, ?)',
         (username, email, pw_hash, full_name, now)
     )
+    # Bind verified user context before inserting into RLS-protected tables
+    db.set_rls_user(user_id)
 
     db.execute(
         'INSERT INTO user_settings (user_id, updated_at) VALUES (?, ?)',
@@ -57,11 +65,12 @@ def register():
             (user_id, app_name, now)
         )
 
-    # Claim any legacy smart_expense_tracker records on first user registration
-    user_count = db.execute('SELECT COUNT(*) AS cnt FROM users').fetchone()['cnt']
+    # Claim any legacy smart_expense_tracker records on first user registration (SQLite only)
     claimed = {'transactions': 0, 'budgets': 0}
-    if user_count == 1 and has_unclaimed_legacy_data(db):
-        claimed = claim_legacy_data_for_user(db, user_id)
+    if not db.is_postgres:
+        user_count = db.execute('SELECT COUNT(*) AS cnt FROM users').fetchone()['cnt']
+        if user_count == 1 and has_unclaimed_legacy_data(db):
+            claimed = claim_legacy_data_for_user(db, user_id)
 
     db.commit()
 
@@ -94,13 +103,18 @@ def login():
         return jsonify({'error': 'Username/email and password are required.'}), 400
 
     db = get_db()
-    user = db.execute(
-        'SELECT * FROM users WHERE LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?)',
-        (identifier, identifier)
-    ).fetchone()
+    if db.is_postgres:
+        user = db.execute('SELECT * FROM spendwise_auth_lookup(?)', (identifier,)).fetchone()
+    else:
+        user = db.execute(
+            'SELECT * FROM users WHERE LOWER(username) = LOWER(?) OR LOWER(email) = LOWER(?)',
+            (identifier, identifier)
+        ).fetchone()
 
     if not user or not user['is_active'] or not verify_password(user['password_hash'], password):
         return jsonify({'error': 'Invalid credentials.'}), 401
+
+    db.set_rls_user(user['id'])
 
     token, token_id = create_session_token(
         user['id'], device_name=device_name,

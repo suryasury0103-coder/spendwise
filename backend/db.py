@@ -1,3 +1,4 @@
+import os
 import re
 import atexit
 import sqlite3
@@ -23,17 +24,28 @@ def _ensure_ssl_url(db_url: str) -> str:
     return db_url
 
 
+def _is_transaction_pooler(db_url: str) -> bool:
+    """Detect Supabase PgBouncer/Supavisor transaction pooling (port 6543 or explicit flag)."""
+    if os.environ.get('DB_TRANSACTION_POOLER', '') == '1':
+        return True
+    return ':6543' in db_url or 'pooler.supabase.com' in db_url
+
+
 def _get_pg_pool(db_url: str):
     from psycopg.rows import dict_row
     from psycopg_pool import ConnectionPool
 
     norm_url = _ensure_ssl_url(db_url)
     if norm_url not in _pg_pools:
+        conn_kwargs = {'row_factory': dict_row}
+        if _is_transaction_pooler(norm_url):
+            # Disable server-side prepared statements for PgBouncer transaction pooling
+            conn_kwargs['prepare_threshold'] = None
         _pg_pools[norm_url] = ConnectionPool(
             conninfo=norm_url,
             min_size=1,
             max_size=10,
-            kwargs={'row_factory': dict_row},
+            kwargs=conn_kwargs,
             open=True,
         )
     return _pg_pools[norm_url]
@@ -52,21 +64,43 @@ atexit.register(close_all_pools)
 
 
 class DBConnection:
-    """Unified database adapter supporting SQLite and PostgreSQL (Supabase)."""
+    """Unified database adapter supporting SQLite and PostgreSQL (Supabase) with RLS context."""
 
     def __init__(self, raw_conn, is_postgres: bool = False, pool=None):
         self._conn = raw_conn
         self.is_postgres = is_postgres
         self._pool = pool
+        self._rls_user_id = None
+        self._rls_applied_in_tx = False
+
+    def set_rls_user(self, user_id):
+        """Set verified backend user ID for transaction-local PostgreSQL RLS."""
+        uid_int = int(user_id) if user_id is not None else None
+        if uid_int != self._rls_user_id:
+            self._rls_user_id = uid_int
+            self._rls_applied_in_tx = False
+        if self.is_postgres and self._rls_user_id is not None and not self._rls_applied_in_tx:
+            self._apply_rls_context()
+
+    def _apply_rls_context(self):
+        if self.is_postgres and self._rls_user_id is not None and not self._rls_applied_in_tx:
+            # Transaction-local (is_local=true) so context resets on COMMIT/ROLLBACK
+            self._conn.execute(
+                "SELECT set_config('app.current_user_id', %s, true)",
+                (str(self._rls_user_id),)
+            )
+            self._rls_applied_in_tx = True
 
     def execute(self, sql: str, params=()):
         if self.is_postgres:
+            self._apply_rls_context()
             pg_sql = _translate_qmark_to_percent(sql)
             return self._conn.execute(pg_sql, params or ())
         return self._conn.execute(sql, params or ())
 
     def insert_returning_id(self, sql: str, params=()) -> int:
         if self.is_postgres:
+            self._apply_rls_context()
             pg_sql = _translate_qmark_to_percent(sql).rstrip().rstrip(';')
             if 'returning' not in pg_sql.lower():
                 pg_sql = f"{pg_sql} RETURNING id"
@@ -77,6 +111,7 @@ class DBConnection:
 
     def executescript(self, sql: str):
         if self.is_postgres:
+            self._apply_rls_context()
             with self._conn.cursor() as cur:
                 cur.execute(sql)
         else:
@@ -84,12 +119,21 @@ class DBConnection:
 
     def commit(self):
         self._conn.commit()
+        self._rls_applied_in_tx = False
 
     def rollback(self):
         self._conn.rollback()
+        self._rls_applied_in_tx = False
 
     def close(self):
         if self.is_postgres and self._pool is not None:
+            try:
+                # Ensure any failed or uncommitted transaction is rolled back before returning to pool
+                self._conn.rollback()
+            except Exception:
+                pass
+            self._rls_user_id = None
+            self._rls_applied_in_tx = False
             self._pool.putconn(self._conn)
         else:
             self._conn.close()
@@ -125,9 +169,12 @@ def get_db_connection(db_path=None, db_url=None) -> DBConnection:
 
 
 def get_db() -> DBConnection:
-    """Get request-scoped database connection."""
+    """Get request-scoped database connection, bound to verified user context if authenticated."""
     if 'db' not in g:
         g.db = get_db_connection()
+    uid = getattr(g, 'authenticated_user_id', None)
+    if uid is not None:
+        g.db.set_rls_user(uid)
     return g.db
 
 

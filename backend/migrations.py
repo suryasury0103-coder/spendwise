@@ -92,6 +92,10 @@ def init_and_migrate_db(db_path=None, db_url=None):
                     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
                 );
 
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_system_name
+                ON categories(name)
+                WHERE user_id IS NULL;
+
                 CREATE TABLE IF NOT EXISTS transactions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     user_id INTEGER NOT NULL,

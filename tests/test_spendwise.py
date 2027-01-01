@@ -189,3 +189,116 @@ def test_security_sessions_rate_limit_and_privacy(client):
     del_acc = client.post('/api/privacy/delete-account', headers=headers)
     assert del_acc.status_code == 200
     assert client.get('/api/transactions', headers=headers).status_code == 401
+
+
+def test_missing_user_context_rejected_and_cross_user_isolation(client):
+    # Unauthenticated requests must be rejected
+    for ep in ('/api/transactions', '/api/budgets', '/api/goals', '/api/subscriptions', '/api/auth/me'):
+        assert client.get(ep).status_code == 401
+
+    h_a, _ = register_and_headers(client, "usera", "usera@test.com", "Pass1234")
+    h_b, _ = register_and_headers(client, "userb", "userb@test.com", "Pass1234")
+
+    g_res = client.post('/api/goals', headers=h_a, json={
+        'name': 'Secret Goal', 'target_amount': 10000, 'target_date': '2027-01-01'
+    })
+    assert g_res.status_code == 201
+    gid = g_res.get_json()['goal']['id']
+
+    assert len(client.get('/api/goals', headers=h_b).get_json()['goals']) == 0
+    assert client.put(f'/api/goals/{gid}', headers=h_b, json={'name': 'Hijack'}).status_code == 404
+    assert client.delete(f'/api/goals/{gid}', headers=h_b).status_code == 404
+
+
+def test_system_categories_unique_and_user_categories_preserved(tmp_path):
+    from backend.db import get_db_connection
+    from backend.migrations import init_and_migrate_db
+
+    db_file = str(tmp_path / "cat_test.db")
+    init_and_migrate_db(db_path=db_file)
+    conn = get_db_connection(db_path=db_file)
+    try:
+        # Duplicate system category (user_id IS NULL) must fail
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO categories (user_id, name, type, icon, color) VALUES (NULL, 'Food', 'expense', 'x', '#000')"
+            )
+
+        # User-defined categories for different users must succeed even with same name
+        u1 = conn.insert_returning_id(
+            "INSERT INTO users (username, email, password_hash, created_at) VALUES ('u1', 'u1@t.com', 'h', '2027-01-01')"
+        )
+        u2 = conn.insert_returning_id(
+            "INSERT INTO users (username, email, password_hash, created_at) VALUES ('u2', 'u2@t.com', 'h', '2027-01-01')"
+        )
+        conn.execute(
+            "INSERT INTO categories (user_id, name, type, icon, color) VALUES (?, 'Pets', 'expense', 'paw', '#fff')",
+            (u1,)
+        )
+        conn.execute(
+            "INSERT INTO categories (user_id, name, type, icon, color) VALUES (?, 'Pets', 'expense', 'paw', '#fff')",
+            (u2,)
+        )
+        conn.commit()
+        cnt = conn.execute("SELECT COUNT(*) AS c FROM categories WHERE name = 'Pets'").fetchone()['c']
+        assert cnt == 2
+    finally:
+        conn.close()
+
+
+def test_rls_context_isolation_and_pool_rollback_cleanup():
+    from backend.db import DBConnection, _is_transaction_pooler
+
+    # Verify transaction pooler detection only triggers for pooler URLs
+    assert _is_transaction_pooler("postgresql://u:p@aws-0-ap-south-1.pooler.supabase.com:6543/postgres") is True
+    assert _is_transaction_pooler("postgresql://u:p@db.xyz.supabase.co:5432/postgres") is False
+
+    class FakeRawConn:
+        def __init__(self):
+            self.calls = []
+            self.rollbacks = 0
+            self.commits = 0
+
+        def execute(self, sql, params=()):
+            self.calls.append((sql, params))
+            return self
+
+        def commit(self):
+            self.commits += 1
+
+        def rollback(self):
+            self.rollbacks += 1
+
+    class FakePool:
+        def __init__(self):
+            self.conn = FakeRawConn()
+            self.returned = []
+
+        def getconn(self):
+            return self.conn
+
+        def putconn(self, c):
+            self.returned.append(c)
+
+    pool = FakePool()
+    db1 = DBConnection(pool.getconn(), is_postgres=True, pool=pool)
+    db1.set_rls_user(42)
+    db1.execute("SELECT * FROM transactions WHERE user_id = ?", (42,))
+    # Simulate failed/uncommitted transaction closed and returned to pool
+    db1.close()
+
+    assert pool.conn.rollbacks == 1
+    assert len(pool.returned) == 1
+    assert db1._rls_user_id is None
+    assert any("set_config('app.current_user_id', %s, true)" in sql and params == ('42',) for sql, params in pool.conn.calls)
+
+    # Reuse same pooled connection for a different user: must apply new user_id
+    pool.conn.calls.clear()
+    db2 = DBConnection(pool.getconn(), is_postgres=True, pool=pool)
+    db2.set_rls_user(99)
+    db2.execute("SELECT * FROM transactions WHERE user_id = ?", (99,))
+    assert pool.conn.calls[0] == ("SELECT set_config('app.current_user_id', %s, true)", ('99',))
+    db2.commit()
+    db2.close()
+    assert pool.conn.commits == 1
+    assert pool.conn.rollbacks == 2
